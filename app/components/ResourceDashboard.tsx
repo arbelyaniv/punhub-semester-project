@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   categories,
   displayUrl,
+  environmentInfo,
+  environments,
   sections,
   type CategoryId,
   type Resource,
@@ -62,6 +64,14 @@ function GitHubIcon() {
   );
 }
 
+function ExternalIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="externalIcon">
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  );
+}
+
 function StarIcon({ filled }: { filled: boolean }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={`starIcon${filled ? " filled" : ""}`}>
@@ -79,22 +89,18 @@ type CardProps = {
 
 function ResourceCard({ resource, sectionId, isFavorite, onToggleFavorite }: CardProps) {
   const isRepo = sectionId === "github";
-  const name = isRepo
-    ? `${resource.title} repository`
-    : resource.environment
-      ? `${resource.title} (${resource.environment})`
-      : resource.title;
+  const name = isRepo ? `${resource.title} repository` : resourceName(resource);
 
   return (
     // The star is a sibling of the link, not a child: buttons can't be nested inside <a>.
-    <div className="cardWrap">
+    <div className={`cardWrap${resource.environment ? ` env-${resource.environment}` : ""}`}>
       <a className="card" href={resource.href} rel="noreferrer" target="_blank">
         <span className="cardHeader">
           {isRepo && <GitHubIcon />}
           <span className="cardTitle">{resource.title}</span>
           {resource.environment && (
             <span className={`badge ${resource.environment}`}>
-              {resource.environment === "staging" ? "Staging" : "Production"}
+              {environmentInfo[resource.environment].label}
             </span>
           )}
         </span>
@@ -103,17 +109,36 @@ function ResourceCard({ resource, sectionId, isFavorite, onToggleFavorite }: Car
           {isRepo ? displayUrl(resource.href).replace(/^github\.com\//, "") : displayUrl(resource.href)}
         </span>
       </a>
-      <button
-        type="button"
-        className={`starButton${isFavorite ? " active" : ""}`}
-        onClick={() => onToggleFavorite(resource.href)}
-        aria-pressed={isFavorite}
-        aria-label={isFavorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
-        title={isFavorite ? "Remove from favorites" : "Add to favorites"}
-      >
-        <StarIcon filled={isFavorite} />
-      </button>
+      <StarButton name={name} href={resource.href} isFavorite={isFavorite} onToggle={onToggleFavorite} />
     </div>
+  );
+}
+
+function resourceName(resource: Resource) {
+  return resource.environment
+    ? `${resource.title} (${environmentInfo[resource.environment].label})`
+    : resource.title;
+}
+
+type StarButtonProps = {
+  name: string;
+  href: string;
+  isFavorite: boolean;
+  onToggle: (href: string) => void;
+};
+
+function StarButton({ name, href, isFavorite, onToggle }: StarButtonProps) {
+  return (
+    <button
+      type="button"
+      className={`starButton${isFavorite ? " active" : ""}`}
+      onClick={() => onToggle(href)}
+      aria-pressed={isFavorite}
+      aria-label={isFavorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
+      title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+    >
+      <StarIcon filled={isFavorite} />
+    </button>
   );
 }
 
@@ -122,7 +147,73 @@ type FavoriteProps = {
   onToggleFavorite: (href: string) => void;
 };
 
+/** Groups an app's environment links (which share a title) into one row, keeping their order. */
+function groupByApp(resources: Resource[]) {
+  const groups = new Map<string, Resource[]>();
+  for (const resource of resources) {
+    groups.set(resource.title, [...(groups.get(resource.title) ?? []), resource]);
+  }
+  return [...groups.values()];
+}
+
+function AppRow({ links, favorites, onToggleFavorite }: { links: Resource[] } & FavoriteProps) {
+  const { title, description } = links[0];
+
+  return (
+    <li className="appRow">
+      <div className="appInfo">
+        <h3>{title}</h3>
+        <p>{description}</p>
+      </div>
+      <div className="envLinks">
+        {links.map((resource) => {
+          const environment = resource.environment ?? "production";
+          const label = environmentInfo[environment].label;
+
+          return (
+            <div key={resource.href} className={`envLinkWrap env-${environment}`}>
+              <a
+                className="envLink"
+                href={resource.href}
+                rel="noreferrer"
+                target="_blank"
+                aria-label={`Open ${title} in ${label} (${displayUrl(resource.href)})`}
+              >
+                <span className={`badge ${environment}`}>{label}</span>
+                <span className="envUrl">{displayUrl(resource.href)}</span>
+                <ExternalIcon />
+              </a>
+              <StarButton
+                name={resourceName(resource)}
+                href={resource.href}
+                isFavorite={favorites.includes(resource.href)}
+                onToggle={onToggleFavorite}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </li>
+  );
+}
+
+function EnvironmentLegend() {
+  return (
+    <ul className="envLegend" aria-label="Environments">
+      {environments.map((environment) => (
+        <li key={environment} className={`env-${environment}`}>
+          <span className="envDot" aria-hidden="true" />
+          <strong>{environmentInfo[environment].label}</strong>
+          <span className="envLegendNote">{environmentInfo[environment].description}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Section({ section, favorites, onToggleFavorite }: { section: ResourceSection } & FavoriteProps) {
+  const isApps = section.id === "apps";
+
   return (
     <section
       className={`section section-${section.id}`}
@@ -134,18 +225,32 @@ function Section({ section, favorites, onToggleFavorite }: { section: ResourceSe
           <span className="sectionCount">{section.resources.length}</span>
         </h2>
         <p>{section.description}</p>
+        {isApps && <EnvironmentLegend />}
       </div>
-      <div className="cardGrid">
-        {section.resources.map((resource) => (
-          <ResourceCard
-            key={resource.href}
-            resource={resource}
-            sectionId={section.id}
-            isFavorite={favorites.includes(resource.href)}
-            onToggleFavorite={onToggleFavorite}
-          />
-        ))}
-      </div>
+      {isApps ? (
+        <ul className="appList">
+          {groupByApp(section.resources).map((links) => (
+            <AppRow
+              key={links[0].title}
+              links={links}
+              favorites={favorites}
+              onToggleFavorite={onToggleFavorite}
+            />
+          ))}
+        </ul>
+      ) : (
+        <div className="cardGrid">
+          {section.resources.map((resource) => (
+            <ResourceCard
+              key={resource.href}
+              resource={resource}
+              sectionId={section.id}
+              isFavorite={favorites.includes(resource.href)}
+              onToggleFavorite={onToggleFavorite}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -162,8 +267,8 @@ function QuickAccess({ favorites, visible, onToggleFavorite, onClearAll }: Quick
       <div className="quickAccessHint">
         <StarIcon filled={false} />
         <span>
-          <strong>Quick Access</strong> — star any resource to pin it here. Favorites are saved in this
-          browser.
+          <strong>Quick Access:</strong> tap the star on any resource to pin it here. Favorites are saved
+          in this browser.
         </span>
       </div>
     );
@@ -178,7 +283,7 @@ function QuickAccess({ favorites, visible, onToggleFavorite, onClearAll }: Quick
             Quick Access
             <span className="sectionCount">{favorites.length}</span>
           </h2>
-          <p>Your starred resources. Click the star again to remove one.</p>
+          <p>Your starred resources. Tap a star again to remove it.</p>
         </div>
         <button type="button" className="clearButton" onClick={onClearAll}>
           Clear all
@@ -197,7 +302,10 @@ function QuickAccess({ favorites, visible, onToggleFavorite, onClearAll }: Quick
           ))}
         </div>
       ) : (
-        <p className="quickAccessEmpty">None of your favorites match the current search or category.</p>
+        <p className="quickAccessEmpty">
+          {favorites.length === 1 ? "Your favorite is" : `All ${favorites.length} favorites are`} hidden by
+          the current search or category filter.
+        </p>
       )}
     </section>
   );
@@ -247,14 +355,16 @@ export default function ResourceDashboard() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const clearAllFavorites = () => {
+    if (window.confirm("Remove all resources from Quick Access?")) clearFavorites();
+  };
+
   const clearSearch = () => {
     setQuery("");
     inputRef.current?.focus();
   };
 
   const favoriteProps = { favorites, onToggleFavorite: toggleFavorite };
-  const environments = results.filter((s) => s.id === "staging" || s.id === "production");
-  const others = results.filter((s) => s.id !== "staging" && s.id !== "production");
 
   return (
     <>
@@ -268,7 +378,7 @@ export default function ResourceDashboard() {
           onKeyDown={(event) => {
             if (event.key === "Escape") clearSearch();
           }}
-          placeholder="Search apps, repositories and tools…"
+          placeholder="Search apps, repos and tools…"
           aria-label="Search resources"
           autoComplete="off"
           spellCheck={false}
@@ -317,7 +427,7 @@ export default function ResourceDashboard() {
       <QuickAccess
         {...favoriteProps}
         visible={visibleFavorites}
-        onClearAll={clearFavorites}
+        onClearAll={clearAllFavorites}
       />
 
       {matchCount === 0 ? (
@@ -329,7 +439,7 @@ export default function ResourceDashboard() {
           <p>
             {category !== "all" && searchMatchCount > 0
               ? `There ${searchMatchCount === 1 ? "is 1 match" : `are ${searchMatchCount} matches`} in other categories.`
-              : "Try a different name, a repository name, or terms like “staging” or “github”."}
+              : "Try an app or repository name, or terms like “staging”, “prod” or “github”."}
           </p>
           <div className="emptyActions">
             {category !== "all" && (
@@ -345,18 +455,7 @@ export default function ResourceDashboard() {
           </div>
         </div>
       ) : (
-        <>
-          {environments.length > 0 && (
-            <div className="environmentGrid">
-              {environments.map((section) => (
-                <Section key={section.id} section={section} {...favoriteProps} />
-              ))}
-            </div>
-          )}
-          {others.map((section) => (
-            <Section key={section.id} section={section} {...favoriteProps} />
-          ))}
-        </>
+        results.map((section) => <Section key={section.id} section={section} {...favoriteProps} />)
       )}
     </>
   );

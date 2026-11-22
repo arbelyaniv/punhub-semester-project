@@ -27,6 +27,8 @@
 
 html {
   background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -39,6 +41,8 @@ body {
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 
 a {
@@ -48,8 +52,15 @@ a {
 
 h1,
 h2,
+h3,
 p {
   margin: 0;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .container {
@@ -104,7 +115,7 @@ p {
 }
 
 .pageIntro {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .pageIntro h1 {
@@ -114,7 +125,8 @@ p {
 }
 
 .pageIntro p {
-  margin-top: 4px;
+  max-width: 60ch;
+  margin-top: 6px;
   color: var(--muted);
 }
 
@@ -201,6 +213,11 @@ p {
   background: var(--border);
 }
 
+.clearButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* ---------- Category filters ---------- */
 
 .categoryFilters {
@@ -261,7 +278,7 @@ p {
 }
 
 .resultSummary {
-  margin: 10px 2px 20px;
+  margin: 12px 2px 20px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -291,30 +308,19 @@ p {
 
 /* ---------- Sections ---------- */
 
-.environmentGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-
 .section {
-  margin-bottom: 28px;
+  margin-bottom: 32px;
 }
 
-.environmentGrid .section {
-  padding: 18px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--section-color);
-  border-radius: var(--radius);
+/* Environment colors, shared by badges, legend dots and card accents. */
+.env-staging {
+  --env-color: var(--staging);
+  --env-soft: var(--staging-soft);
 }
 
-.section-staging {
-  --section-color: var(--staging);
-}
-
-.section-production {
-  --section-color: var(--production);
+.env-production {
+  --env-color: var(--production);
+  --env-soft: var(--production-soft);
 }
 
 .sectionHeader {
@@ -327,15 +333,6 @@ p {
   gap: 8px;
   font-size: 17px;
   font-weight: 650;
-}
-
-.section-staging h2::before,
-.section-production h2::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--section-color);
 }
 
 .sectionCount {
@@ -354,10 +351,160 @@ p {
   font-size: 13px;
 }
 
+/* ---------- Applications (Staging / Production) ---------- */
+
+.envLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.envLegend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.envLegend strong {
+  color: var(--env-color);
+  font-weight: 600;
+}
+
+.envLegendNote {
+  color: var(--muted);
+}
+
+.envDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--env-color);
+}
+
+.appList {
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.appRow {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2.4fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.appRow + .appRow {
+  border-top: 1px solid var(--border);
+}
+
+.appInfo {
+  min-width: 0;
+}
+
+.appInfo h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.appInfo p {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.envLinks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Keep Staging in the left column and Production in the right, even when a search hides one. */
+.envLinkWrap.env-staging {
+  grid-column: 1;
+}
+
+.envLinkWrap.env-production {
+  grid-column: 2;
+}
+
+.envLinkWrap {
+  position: relative;
+  min-width: 0;
+}
+
+.envLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 48px 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--env-color);
+  border-radius: 8px;
+  background: var(--surface);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.envLink:hover {
+  border-color: var(--env-color);
+  background: var(--env-soft);
+}
+
+.envLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.envLink .badge {
+  margin-left: 0;
+  min-width: 86px;
+  text-align: center;
+}
+
+.envUrl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.externalIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--subtle);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.envLink:hover .externalIcon {
+  stroke: var(--env-color);
+}
+
+.envLinkWrap .starButton {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+
 /* ---------- Quick Access ---------- */
 
 .quickAccess {
   padding: 18px;
+  margin-bottom: 32px;
   background: var(--favorite-soft);
   border: 1px solid #fde68a;
   border-radius: var(--radius);
@@ -384,7 +531,7 @@ p {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 24px;
+  margin-bottom: 32px;
   padding: 12px 16px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
@@ -411,11 +558,6 @@ p {
   gap: 12px;
 }
 
-.environmentGrid .cardGrid {
-  grid-template-columns: 1fr;
-  gap: 8px;
-}
-
 .cardWrap {
   position: relative;
   min-width: 0;
@@ -438,9 +580,9 @@ p {
     box-shadow 0.15s;
 }
 
-.environmentGrid .card {
-  background: #fcfcfd;
-  box-shadow: none;
+.cardWrap.env-staging .card,
+.cardWrap.env-production .card {
+  border-left: 3px solid var(--env-color);
 }
 
 .card:hover {
@@ -485,14 +627,20 @@ p {
   text-transform: uppercase;
 }
 
+.badge.staging,
+.badge.production {
+  color: var(--env-color);
+  background: var(--env-soft);
+}
+
 .badge.staging {
-  color: var(--staging);
-  background: var(--staging-soft);
+  --env-color: var(--staging);
+  --env-soft: var(--staging-soft);
 }
 
 .badge.production {
-  color: var(--production);
-  background: var(--production-soft);
+  --env-color: var(--production);
+  --env-soft: var(--production-soft);
 }
 
 .cardDescription {
@@ -552,9 +700,35 @@ p {
 
 /* ---------- Responsive ---------- */
 
-@media (min-width: 1024px) {
-  .environmentGrid .cardGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Touch screens: no "/" shortcut, and larger tap targets. */
+@media (hover: none) {
+  .shortcutHint {
+    display: none;
+  }
+
+  .starButton {
+    width: 40px;
+    height: 40px;
+  }
+
+  .card {
+    padding-right: 56px;
+  }
+
+  .envLink {
+    padding-right: 52px;
+  }
+
+  .envLinkWrap .starButton {
+    right: 2px;
+  }
+}
+
+/* Tablet: app name above its two environment links. */
+@media (max-width: 900px) {
+  .appRow {
+    grid-template-columns: 1fr;
+    gap: 10px;
   }
 }
 
@@ -565,6 +739,7 @@ p {
 
   .main {
     padding-top: 24px;
+    padding-bottom: 40px;
   }
 
   .pageIntro h1 {
@@ -575,13 +750,17 @@ p {
     display: none;
   }
 
-  .environmentGrid {
-    grid-template-columns: 1fr;
-    gap: 0;
+  .searchBar {
+    top: 8px;
   }
 
-  .environmentGrid .section {
-    margin-bottom: 20px;
+  .categoryButton {
+    height: 40px;
+    padding: 0 14px;
+  }
+
+  .clearButton {
+    height: 36px;
   }
 
   .cardGrid {
@@ -590,5 +769,34 @@ p {
 
   .quickAccess {
     padding: 14px;
+  }
+
+  .emptyState {
+    padding: 32px 16px;
+  }
+}
+
+/* Phone: stack the environment links and the Quick Access header. */
+@media (max-width: 560px) {
+  .envLinks {
+    grid-template-columns: 1fr;
+  }
+
+  .envLinkWrap.env-staging,
+  .envLinkWrap.env-production {
+    grid-column: 1;
+  }
+
+  .appRow {
+    padding: 14px;
+  }
+
+  .envLegendNote {
+    display: none;
+  }
+
+  /* Give the URL the room; the whole row is already a link. */
+  .envLink .externalIcon {
+    display: none;
   }
 }

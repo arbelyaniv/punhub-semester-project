@@ -21,71 +21,93 @@ export type ResourceSection = {
   resources: Resource[];
 };
 
-const staging: Resource[] = [
-  {
-    title: "Admin",
-    description: "Captions, Users, Aministrivia in Staging",
-    href: "https://admin.almostcrackd.ai",
-    keywords: ["administrivia", "captions", "users"],
-  },
-  {
-    title: "Matrix",
-    description: "Humor Flavors, Mix/Match Steps in Staging",
-    href: "https://matrix.almostcrackd.ai",
-    keywords: ["flavors", "mix", "match"],
-  },
-  {
-    title: "Studies",
-    description: "Studies Released in Staging",
-    href: "https://slightlyhumorous.org",
-    keywords: ["study", "research"],
-  },
-  {
-    title: "Stats",
-    description: "Statistics for all Staging Studies",
-    href: "https://stats.slightlyhumorous.org",
-    keywords: ["statistics", "analytics", "metrics"],
-  },
-  {
-    title: "Student Brain",
-    description: "Student Brain Staging Hub",
-    href: "https://brain.almostcrackd.ai",
-    keywords: ["students"],
-  },
-].map((resource) => ({ ...resource, environment: "staging" as const }));
+/**
+ * Each Humor Project app runs in two environments. Defining an app once, with both URLs,
+ * keeps the shared name, description and keywords in a single place.
+ */
+type AppDefinition = {
+  title: string;
+  description: string;
+  keywords: string[];
+  urls: Record<Environment, string>;
+};
 
-const production: Resource[] = [
+const apps: AppDefinition[] = [
   {
     title: "Admin",
-    description: "Captions, Users, Administrivia in Production",
-    href: "https://admin.crackd.ai",
+    description: "Captions, Users, Administrivia",
     keywords: ["administrivia", "captions", "users"],
+    urls: {
+      staging: "https://admin.almostcrackd.ai",
+      production: "https://admin.crackd.ai",
+    },
   },
   {
     title: "Matrix",
-    description: "Humor Flavors, Mix/Match Steps in Production",
-    href: "https://matrix.crackd.ai",
+    description: "Humor Flavors, Mix/Match Steps",
     keywords: ["flavors", "mix", "match"],
+    urls: {
+      staging: "https://matrix.almostcrackd.ai",
+      production: "https://matrix.crackd.ai",
+    },
   },
   {
     title: "Studies",
-    description: "Studies Released in Production",
-    href: "https://humorstudy.org",
+    description: "Released Studies",
     keywords: ["study", "research"],
+    urls: {
+      staging: "https://slightlyhumorous.org",
+      production: "https://humorstudy.org",
+    },
   },
   {
     title: "Stats",
-    description: "Statistics for all Studies in Production",
-    href: "https://stats.humorstudy.org",
+    description: "Statistics for all Studies",
     keywords: ["statistics", "analytics", "metrics"],
+    urls: {
+      staging: "https://stats.slightlyhumorous.org",
+      production: "https://stats.humorstudy.org",
+    },
   },
   {
     title: "Student Brain",
-    description: "Student Brain Production Hub",
-    href: "https://brain.crackd.ai",
+    description: "Student Brain Hub",
     keywords: ["students"],
+    urls: {
+      staging: "https://brain.almostcrackd.ai",
+      production: "https://brain.crackd.ai",
+    },
   },
-].map((resource) => ({ ...resource, environment: "production" as const }));
+];
+
+export const environments: Environment[] = ["staging", "production"];
+
+export const environmentInfo: Record<
+  Environment,
+  { label: string; description: string; keywords: string[] }
+> = {
+  staging: {
+    label: "Staging",
+    description: "Pre-release, for testing changes",
+    keywords: ["staging", "stage", "test", "testing", "pre-release"],
+  },
+  production: {
+    label: "Production",
+    description: "Live, used by real users",
+    keywords: ["production", "prod", "live"],
+  },
+};
+
+/** One resource per app per environment, ordered by app so each pair stays together. */
+const applications: Resource[] = apps.flatMap((app) =>
+  environments.map((environment) => ({
+    title: app.title,
+    description: app.description,
+    href: app.urls[environment],
+    keywords: [...app.keywords, ...environmentInfo[environment].keywords],
+    environment,
+  })),
+);
 
 const github: Resource[] = [
   {
@@ -176,20 +198,12 @@ const otherLinks: Resource[] = [
 
 export const sections: ResourceSection[] = [
   {
-    id: "staging",
+    id: "apps",
     category: "apps",
-    label: "Staging",
-    description: "Pre-release environments for testing changes",
-    keywords: ["staging", "stage", "test", "apps"],
-    resources: staging,
-  },
-  {
-    id: "production",
-    category: "apps",
-    label: "Production",
-    description: "Live environments used by real users",
-    keywords: ["production", "prod", "live", "apps"],
-    resources: production,
+    label: "Applications",
+    description: "Each app in its Staging and Production environment",
+    keywords: ["apps", "application", "environment"],
+    resources: applications,
   },
   {
     id: "github",
