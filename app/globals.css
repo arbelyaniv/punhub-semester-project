@@ -277,10 +277,105 @@ ul {
   color: #ffffff;
 }
 
+/* ---------- Environment filter ---------- */
+
+.envFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.envFiltersLabel {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.envFilterButton {
+  --env-color: var(--accent);
+  --env-soft: var(--accent-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.envFilterButton:hover {
+  border-color: var(--env-color);
+}
+
+.envFilterButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.envFilterButton.active {
+  border-color: var(--env-color);
+  background: var(--env-soft);
+  color: var(--env-color);
+}
+
+.envFilterButton.active .categoryCount {
+  background: var(--surface);
+  color: var(--env-color);
+}
+
+/* ---------- Result summary & reset ---------- */
+
+.resultBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 32px;
+  margin: 8px 2px 16px;
+}
+
 .resultSummary {
-  margin: 12px 2px 20px;
   color: var(--muted);
   font-size: 13px;
+}
+
+/* A low-key, link-style button for secondary actions (reset, clear history). */
+.textButton {
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  margin-right: -8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.textButton:hover {
+  background: var(--accent-soft);
+}
+
+.textButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .emptyState {
@@ -432,6 +527,15 @@ ul {
   grid-column: 2;
 }
 
+/* Filtered to one environment: that link gets the full width instead of half. */
+.appList.singleEnv .envLinks {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.appList.singleEnv .envLinkWrap {
+  grid-column: 1;
+}
+
 .envLinkWrap {
   position: relative;
   min-width: 0;
@@ -498,6 +602,93 @@ ul {
   top: 50%;
   right: 6px;
   transform: translateY(-50%);
+}
+
+/* ---------- Recently Visited ---------- */
+
+.recent {
+  margin-bottom: 20px;
+}
+
+.recentHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.recentHeader h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.clockIcon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.recentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recentLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.recentLink.env-staging,
+.recentLink.env-production {
+  border-left: 3px solid var(--env-color);
+}
+
+.recentLink:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.recentLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.recentLink .badge {
+  margin-left: 0;
+}
+
+.recentTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- Quick Access ---------- */
@@ -759,8 +950,16 @@ ul {
     padding: 0 14px;
   }
 
-  .clearButton {
+  .clearButton,
+  .textButton,
+  .envFilterButton,
+  .recentLink {
     height: 36px;
+  }
+
+  /* Label on its own line, so the three environment options fit side by side. */
+  .envFiltersLabel {
+    flex-basis: 100%;
   }
 
   .cardGrid {

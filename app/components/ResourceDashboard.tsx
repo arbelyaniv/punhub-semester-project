@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   categories,
   displayUrl,
@@ -8,12 +8,34 @@ import {
   environments,
   sections,
   type CategoryId,
+  type Environment,
   type Resource,
   type ResourceSection,
 } from "../data/resources";
 import { useFavorites } from "./useFavorites";
+import { useRecentlyVisited } from "./useRecentlyVisited";
 
 type CategoryFilter = CategoryId | "all";
+type EnvironmentFilter = Environment | "all";
+
+/** Every resource by href, so stored hrefs (favorites, history) can be turned back into resources. */
+const resourcesByHref = new Map(
+  sections.flatMap((section) =>
+    section.resources.map((resource) => [resource.href, { resource, sectionId: section.id }] as const),
+  ),
+);
+
+/** Keeps resources from the chosen environment; resources without an environment are unaffected. */
+function filterByEnvironment(list: ResourceSection[], environment: EnvironmentFilter) {
+  if (environment === "all") return list;
+
+  return list
+    .map((section) => ({
+      ...section,
+      resources: section.resources.filter((r) => !r.environment || r.environment === environment),
+    }))
+    .filter((section) => section.resources.length > 0);
+}
 
 function searchText(resource: Resource, section: ResourceSection) {
   return [
@@ -80,21 +102,50 @@ function StarIcon({ filled }: { filled: boolean }) {
   );
 }
 
+function ClockIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="clockIcon">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+/**
+ * Click handlers that record a visit. `onAuxClick` covers middle-click, which opens a new tab
+ * without firing `onClick`.
+ */
+function visitHandlers(href: string, onVisit: (href: string) => void) {
+  return {
+    onClick: () => onVisit(href),
+    onAuxClick: (event: MouseEvent) => {
+      if (event.button === 1) onVisit(href);
+    },
+  };
+}
+
 type CardProps = {
   resource: Resource;
   sectionId: string;
   isFavorite: boolean;
   onToggleFavorite: (href: string) => void;
+  onVisit: (href: string) => void;
 };
 
-function ResourceCard({ resource, sectionId, isFavorite, onToggleFavorite }: CardProps) {
+function ResourceCard({ resource, sectionId, isFavorite, onToggleFavorite, onVisit }: CardProps) {
   const isRepo = sectionId === "github";
   const name = isRepo ? `${resource.title} repository` : resourceName(resource);
 
   return (
     // The star is a sibling of the link, not a child: buttons can't be nested inside <a>.
     <div className={`cardWrap${resource.environment ? ` env-${resource.environment}` : ""}`}>
-      <a className="card" href={resource.href} rel="noreferrer" target="_blank">
+      <a
+        className="card"
+        href={resource.href}
+        rel="noreferrer"
+        target="_blank"
+        {...visitHandlers(resource.href, onVisit)}
+      >
         <span className="cardHeader">
           {isRepo && <GitHubIcon />}
           <span className="cardTitle">{resource.title}</span>
@@ -142,9 +193,11 @@ function StarButton({ name, href, isFavorite, onToggle }: StarButtonProps) {
   );
 }
 
+/** Favorites state and link handlers, passed down to everything that renders resource links. */
 type FavoriteProps = {
   favorites: string[];
   onToggleFavorite: (href: string) => void;
+  onVisit: (href: string) => void;
 };
 
 /** Groups an app's environment links (which share a title) into one row, keeping their order. */
@@ -156,7 +209,7 @@ function groupByApp(resources: Resource[]) {
   return [...groups.values()];
 }
 
-function AppRow({ links, favorites, onToggleFavorite }: { links: Resource[] } & FavoriteProps) {
+function AppRow({ links, favorites, onToggleFavorite, onVisit }: { links: Resource[] } & FavoriteProps) {
   const { title, description } = links[0];
 
   return (
@@ -178,6 +231,7 @@ function AppRow({ links, favorites, onToggleFavorite }: { links: Resource[] } & 
                 rel="noreferrer"
                 target="_blank"
                 aria-label={`Open ${title} in ${label} (${displayUrl(resource.href)})`}
+                {...visitHandlers(resource.href, onVisit)}
               >
                 <span className={`badge ${environment}`}>{label}</span>
                 <span className="envUrl">{displayUrl(resource.href)}</span>
@@ -197,10 +251,12 @@ function AppRow({ links, favorites, onToggleFavorite }: { links: Resource[] } & 
   );
 }
 
-function EnvironmentLegend() {
+function EnvironmentLegend({ environment: selected }: { environment: EnvironmentFilter }) {
+  const shown = selected === "all" ? environments : [selected];
+
   return (
     <ul className="envLegend" aria-label="Environments">
-      {environments.map((environment) => (
+      {shown.map((environment) => (
         <li key={environment} className={`env-${environment}`}>
           <span className="envDot" aria-hidden="true" />
           <strong>{environmentInfo[environment].label}</strong>
@@ -211,7 +267,9 @@ function EnvironmentLegend() {
   );
 }
 
-function Section({ section, favorites, onToggleFavorite }: { section: ResourceSection } & FavoriteProps) {
+type SectionProps = FavoriteProps & { section: ResourceSection; environment: EnvironmentFilter };
+
+function Section({ section, environment, ...favoriteProps }: SectionProps) {
   const isApps = section.id === "apps";
 
   return (
@@ -225,17 +283,12 @@ function Section({ section, favorites, onToggleFavorite }: { section: ResourceSe
           <span className="sectionCount">{section.resources.length}</span>
         </h2>
         <p>{section.description}</p>
-        {isApps && <EnvironmentLegend />}
+        {isApps && <EnvironmentLegend environment={environment} />}
       </div>
       {isApps ? (
-        <ul className="appList">
+        <ul className={`appList${environment === "all" ? "" : " singleEnv"}`}>
           {groupByApp(section.resources).map((links) => (
-            <AppRow
-              key={links[0].title}
-              links={links}
-              favorites={favorites}
-              onToggleFavorite={onToggleFavorite}
-            />
+            <AppRow key={links[0].title} links={links} {...favoriteProps} />
           ))}
         </ul>
       ) : (
@@ -245,8 +298,9 @@ function Section({ section, favorites, onToggleFavorite }: { section: ResourceSe
               key={resource.href}
               resource={resource}
               sectionId={section.id}
-              isFavorite={favorites.includes(resource.href)}
-              onToggleFavorite={onToggleFavorite}
+              isFavorite={favoriteProps.favorites.includes(resource.href)}
+              onToggleFavorite={favoriteProps.onToggleFavorite}
+              onVisit={favoriteProps.onVisit}
             />
           ))}
         </div>
@@ -261,7 +315,7 @@ type QuickAccessProps = FavoriteProps & {
   onClearAll: () => void;
 };
 
-function QuickAccess({ favorites, visible, onToggleFavorite, onClearAll }: QuickAccessProps) {
+function QuickAccess({ favorites, visible, onToggleFavorite, onVisit, onClearAll }: QuickAccessProps) {
   if (favorites.length === 0) {
     return (
       <div className="quickAccessHint">
@@ -298,15 +352,69 @@ function QuickAccess({ favorites, visible, onToggleFavorite, onClearAll }: Quick
               sectionId={sectionId}
               isFavorite
               onToggleFavorite={onToggleFavorite}
+              onVisit={onVisit}
             />
           ))}
         </div>
       ) : (
         <p className="quickAccessEmpty">
           {favorites.length === 1 ? "Your favorite is" : `All ${favorites.length} favorites are`} hidden by
-          the current search or category filter.
+          the current search or filters.
         </p>
       )}
+    </section>
+  );
+}
+
+type RecentlyVisitedProps = {
+  recent: string[];
+  onVisit: (href: string) => void;
+  onClear: () => void;
+};
+
+/** The last resources opened from this page, most recent first. Hidden until there is history. */
+function RecentlyVisited({ recent, onVisit, onClear }: RecentlyVisitedProps) {
+  // Skip hrefs that no longer match a resource (e.g. a link removed from the data file).
+  const items = recent.flatMap((href) => resourcesByHref.get(href) ?? []);
+  if (items.length === 0) return null;
+
+  return (
+    <section className="recent" aria-labelledby="recent-title">
+      <div className="recentHeader">
+        <h2 id="recent-title">
+          <ClockIcon />
+          Recently Visited
+        </h2>
+        <button type="button" className="textButton" onClick={onClear}>
+          Clear history
+        </button>
+      </div>
+      <ol className="recentList">
+        {items.map(({ resource, sectionId }) => {
+          const isRepo = sectionId === "github";
+
+          return (
+            <li key={resource.href}>
+              <a
+                className={`recentLink${resource.environment ? ` env-${resource.environment}` : ""}`}
+                href={resource.href}
+                rel="noreferrer"
+                target="_blank"
+                title={displayUrl(resource.href)}
+                {...visitHandlers(resource.href, onVisit)}
+              >
+                {isRepo && <GitHubIcon />}
+                <span className="recentTitle">{resource.title}</span>
+                {resource.environment && (
+                  <span className={`badge ${resource.environment}`}>
+                    {environmentInfo[resource.environment].label}
+                  </span>
+                )}
+              </a>
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 }
@@ -314,20 +422,38 @@ function QuickAccess({ favorites, visible, onToggleFavorite, onClearAll }: Quick
 export default function ResourceDashboard() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
+  const [environment, setEnvironment] = useState<EnvironmentFilter>("all");
   const { favorites, toggleFavorite, clearFavorites } = useFavorites();
+  const { recent, recordVisit, clearRecent } = useRecentlyVisited();
   const inputRef = useRef<HTMLInputElement>(null);
-
-  // Search first, so each category button can show how many search results it holds.
-  const searchResults = useMemo(() => filterSections(query), [query]);
-  const results =
-    category === "all" ? searchResults : searchResults.filter((s) => s.category === category);
 
   const countResources = (list: ResourceSection[]) =>
     list.reduce((total, section) => total + section.resources.length, 0);
+
+  // Search, then environment, then category, so each filter button can show how many of the
+  // results before it fall into that option.
+  const searchResults = useMemo(() => filterSections(query), [query]);
+  const envResults = useMemo(
+    () => filterByEnvironment(searchResults, environment),
+    [searchResults, environment],
+  );
+  const results =
+    category === "all" ? envResults : envResults.filter((s) => s.category === category);
+
   const matchCount = countResources(results);
-  const searchMatchCount = countResources(searchResults);
+  const envMatchCount = countResources(envResults);
   const isSearching = query.trim().length > 0;
   const categoryLabel = categories.find((c) => c.id === category)?.label ?? "All";
+  const environmentLabel = environment === "all" ? "" : environmentInfo[environment].label;
+
+  // Environment filtering only applies to applications, so offer it only when they're in view
+  // (and keep it visible while it's set, so the user can always see and undo it).
+  const searchedApps = searchResults.filter((s) => s.category === "apps");
+  const appsInScope = category === "all" || category === "apps";
+  const showEnvironmentFilter =
+    appsInScope && (countResources(searchedApps) > 0 || environment !== "all");
+
+  const hasActiveFilters = isSearching || category !== "all" || environment !== "all";
 
   const visibleFavorites = useMemo(() => {
     const byHref = new Map<string, { resource: Resource; sectionId: string }>();
@@ -364,10 +490,26 @@ export default function ResourceDashboard() {
     inputRef.current?.focus();
   };
 
-  const favoriteProps = { favorites, onToggleFavorite: toggleFavorite };
+  const resetFilters = () => {
+    setQuery("");
+    setCategory("all");
+    setEnvironment("all");
+    inputRef.current?.focus();
+  };
+
+  const selectCategory = (id: CategoryFilter) => {
+    setCategory(id);
+    // Categories without applications have nothing to filter by environment, so drop that filter
+    // rather than leave it active but hidden.
+    if (id !== "all" && id !== "apps") setEnvironment("all");
+  };
+
+  const favoriteProps = { favorites, onToggleFavorite: toggleFavorite, onVisit: recordVisit };
 
   return (
     <>
+      <RecentlyVisited recent={recent} onVisit={recordVisit} onClear={clearRecent} />
+
       <div className="searchBar" role="search">
         <SearchIcon />
         <input
@@ -398,8 +540,8 @@ export default function ResourceDashboard() {
         {categories.map((option) => {
           const count =
             option.id === "all"
-              ? searchMatchCount
-              : countResources(searchResults.filter((s) => s.category === option.id));
+              ? envMatchCount
+              : countResources(envResults.filter((s) => s.category === option.id));
 
           return (
             <button
@@ -407,7 +549,7 @@ export default function ResourceDashboard() {
               type="button"
               className={`categoryButton${category === option.id ? " active" : ""}`}
               aria-pressed={category === option.id}
-              onClick={() => setCategory(option.id)}
+              onClick={() => selectCategory(option.id)}
             >
               {option.label}
               <span className="categoryCount">{count}</span>
@@ -416,13 +558,47 @@ export default function ResourceDashboard() {
         })}
       </div>
 
-      <p className="resultSummary" aria-live="polite">
-        {`${matchCount} ${
-          isSearching ? (matchCount === 1 ? "result" : "results") : matchCount === 1 ? "resource" : "resources"
-        }`}
-        {isSearching && ` for “${query.trim()}”`}
-        {category !== "all" && ` in ${categoryLabel}`}
-      </p>
+      {showEnvironmentFilter && (
+        <div className="envFilters" role="group" aria-label="Filter applications by environment">
+          <span className="envFiltersLabel">Environment</span>
+          {(["all", ...environments] as const).map((option) => {
+            const count = countResources(
+              option === "all" ? searchedApps : filterByEnvironment(searchedApps, option),
+            );
+
+            return (
+              <button
+                key={option}
+                type="button"
+                className={`envFilterButton${option === "all" ? "" : ` env-${option}`}${
+                  environment === option ? " active" : ""
+                }`}
+                aria-pressed={environment === option}
+                onClick={() => setEnvironment(option)}
+              >
+                {option === "all" ? "All Environments" : environmentInfo[option].label}
+                <span className="categoryCount">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="resultBar">
+        <p className="resultSummary" aria-live="polite">
+          {`${matchCount} ${
+            isSearching ? (matchCount === 1 ? "result" : "results") : matchCount === 1 ? "resource" : "resources"
+          }`}
+          {isSearching && ` for “${query.trim()}”`}
+          {category !== "all" && ` in ${categoryLabel}`}
+          {environment !== "all" && ` · ${environmentLabel} apps only`}
+        </p>
+        {hasActiveFilters && (
+          <button type="button" className="textButton" onClick={resetFilters}>
+            Reset search &amp; filters
+          </button>
+        )}
+      </div>
 
       <QuickAccess
         {...favoriteProps}
@@ -435,16 +611,22 @@ export default function ResourceDashboard() {
           <p className="emptyTitle">
             {isSearching ? `No resources match “${query.trim()}”` : "No resources here yet"}
             {category !== "all" && ` in ${categoryLabel}`}
+            {environment !== "all" && ` (${environmentLabel})`}
           </p>
           <p>
-            {category !== "all" && searchMatchCount > 0
-              ? `There ${searchMatchCount === 1 ? "is 1 match" : `are ${searchMatchCount} matches`} in other categories.`
+            {category !== "all" && envMatchCount > 0
+              ? `There ${envMatchCount === 1 ? "is 1 match" : `are ${envMatchCount} matches`} in other categories.`
               : "Try an app or repository name, or terms like “staging”, “prod” or “github”."}
           </p>
           <div className="emptyActions">
             {category !== "all" && (
               <button type="button" className="clearButton" onClick={() => setCategory("all")}>
                 Show all categories
+              </button>
+            )}
+            {environment !== "all" && (
+              <button type="button" className="clearButton" onClick={() => setEnvironment("all")}>
+                Show all environments
               </button>
             )}
             {isSearching && (
@@ -455,7 +637,9 @@ export default function ResourceDashboard() {
           </div>
         </div>
       ) : (
-        results.map((section) => <Section key={section.id} section={section} {...favoriteProps} />)
+        results.map((section) => (
+          <Section key={section.id} section={section} environment={environment} {...favoriteProps} />
+        ))
       )}
     </>
   );
