@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   categories,
   displayUrl,
@@ -17,6 +17,66 @@ import { useRecentlyVisited } from "./useRecentlyVisited";
 
 type CategoryFilter = CategoryId | "all";
 type EnvironmentFilter = Environment | "all";
+type SortOrder = "default" | "az" | "za";
+
+const sortOptions: { id: SortOrder; label: string }[] = [
+  { id: "default", label: "Default" },
+  { id: "az", label: "A–Z" },
+  { id: "za", label: "Z–A" },
+];
+
+/** Case-insensitive title comparison, so "cronjob" sorts among the capitalized names. */
+function compareTitles(a: Resource, b: Resource) {
+  return a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
+}
+
+/**
+ * Sorts items by resource title. The sort is stable, so an app's Staging and Production links
+ * (which share a title) stay paired in their original order.
+ */
+function sortByTitle<T>(items: T[], order: SortOrder, getResource: (item: T) => Resource) {
+  if (order === "default") return items;
+  const direction = order === "az" ? 1 : -1;
+  return [...items].sort((a, b) => direction * compareTitles(getResource(a), getResource(b)));
+}
+
+/** Sorts resources within each section; the sections themselves keep their order. */
+function sortSections(list: ResourceSection[], order: SortOrder) {
+  if (order === "default") return list;
+  return list.map((section) => ({
+    ...section,
+    resources: sortByTitle(section.resources, order, (r) => r),
+  }));
+}
+
+/** Copies text to the clipboard, falling back to execCommand where the Clipboard API is unavailable. */
+async function copyToClipboard(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Clipboard API missing (e.g. a non-HTTPS origin) or denied; try the legacy approach below.
+  }
+
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  textarea.remove();
+  // Selecting the textarea moved focus; return it to the copy button for keyboard users.
+  previousFocus?.focus();
+  return copied;
+}
 
 /** Every resource by href, so stored hrefs (favorites, history) can be turned back into resources. */
 const resourcesByHref = new Map(
@@ -111,6 +171,28 @@ function ClockIcon() {
   );
 }
 
+function CopyIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="actionIcon">
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="actionIcon">
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+/** Screen-reader-only note for links that open in a new tab. */
+function NewTabNote() {
+  return <span className="srOnly"> (opens in a new tab)</span>;
+}
+
 /**
  * Click handlers that record a visit. `onAuxClick` covers middle-click, which opens a new tab
  * without firing `onClick`.
@@ -124,20 +206,28 @@ function visitHandlers(href: string, onVisit: (href: string) => void) {
   };
 }
 
-type CardProps = {
-  resource: Resource;
-  sectionId: string;
-  isFavorite: boolean;
+/** Favorites, copy state and link handlers, passed down to everything that renders resource links. */
+type LinkProps = {
+  favorites: string[];
   onToggleFavorite: (href: string) => void;
   onVisit: (href: string) => void;
+  /** The href most recently copied, while its confirmation is showing. */
+  copiedHref: string | null;
+  onCopy: (href: string) => void;
 };
 
-function ResourceCard({ resource, sectionId, isFavorite, onToggleFavorite, onVisit }: CardProps) {
+type CardProps = LinkProps & {
+  resource: Resource;
+  sectionId: string;
+};
+
+function ResourceCard({ resource, sectionId, onVisit, ...linkProps }: CardProps) {
   const isRepo = sectionId === "github";
   const name = isRepo ? `${resource.title} repository` : resourceName(resource);
 
   return (
-    // The star is a sibling of the link, not a child: buttons can't be nested inside <a>.
+    // The action buttons are siblings of the link, not children: buttons can't be nested inside <a>,
+    // and keeping them outside means clicking one never opens the resource.
     <div className={`cardWrap${resource.environment ? ` env-${resource.environment}` : ""}`}>
       <a
         className="card"
@@ -159,8 +249,9 @@ function ResourceCard({ resource, sectionId, isFavorite, onToggleFavorite, onVis
         <span className="cardUrl">
           {isRepo ? displayUrl(resource.href).replace(/^github\.com\//, "") : displayUrl(resource.href)}
         </span>
+        <NewTabNote />
       </a>
-      <StarButton name={name} href={resource.href} isFavorite={isFavorite} onToggle={onToggleFavorite} />
+      <LinkActions name={name} href={resource.href} {...linkProps} />
     </div>
   );
 }
@@ -182,7 +273,7 @@ function StarButton({ name, href, isFavorite, onToggle }: StarButtonProps) {
   return (
     <button
       type="button"
-      className={`starButton${isFavorite ? " active" : ""}`}
+      className={`iconButton starButton${isFavorite ? " active" : ""}`}
       onClick={() => onToggle(href)}
       aria-pressed={isFavorite}
       aria-label={isFavorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
@@ -193,12 +284,53 @@ function StarButton({ name, href, isFavorite, onToggle }: StarButtonProps) {
   );
 }
 
-/** Favorites state and link handlers, passed down to everything that renders resource links. */
-type FavoriteProps = {
-  favorites: string[];
-  onToggleFavorite: (href: string) => void;
-  onVisit: (href: string) => void;
+type CopyButtonProps = {
+  name: string;
+  href: string;
+  copied: boolean;
+  onCopy: (href: string) => void;
 };
+
+function CopyButton({ name, href, copied, onCopy }: CopyButtonProps) {
+  return (
+    <button
+      type="button"
+      className={`iconButton copyButton${copied ? " copied" : ""}`}
+      onClick={(event) => {
+        // Defensive: never let the click reach the resource link.
+        event.preventDefault();
+        event.stopPropagation();
+        onCopy(href);
+      }}
+      aria-label={`Copy link to ${name}`}
+      title={copied ? "Link copied" : "Copy link"}
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </button>
+  );
+}
+
+/** The copy-link and favorite buttons shown on every resource link. */
+function LinkActions({
+  name,
+  href,
+  favorites,
+  onToggleFavorite,
+  copiedHref,
+  onCopy,
+}: { name: string; href: string } & Omit<LinkProps, "onVisit">) {
+  return (
+    <div className="linkActions">
+      <CopyButton name={name} href={href} copied={copiedHref === href} onCopy={onCopy} />
+      <StarButton
+        name={name}
+        href={href}
+        isFavorite={favorites.includes(href)}
+        onToggle={onToggleFavorite}
+      />
+    </div>
+  );
+}
 
 /** Groups an app's environment links (which share a title) into one row, keeping their order. */
 function groupByApp(resources: Resource[]) {
@@ -209,7 +341,7 @@ function groupByApp(resources: Resource[]) {
   return [...groups.values()];
 }
 
-function AppRow({ links, favorites, onToggleFavorite, onVisit }: { links: Resource[] } & FavoriteProps) {
+function AppRow({ links, onVisit, ...linkProps }: { links: Resource[] } & LinkProps) {
   const { title, description } = links[0];
 
   return (
@@ -230,19 +362,15 @@ function AppRow({ links, favorites, onToggleFavorite, onVisit }: { links: Resour
                 href={resource.href}
                 rel="noreferrer"
                 target="_blank"
-                aria-label={`Open ${title} in ${label} (${displayUrl(resource.href)})`}
+                aria-label={`Open ${title} in ${label} (${displayUrl(resource.href)}, opens in a new tab)`}
+                title={resource.href}
                 {...visitHandlers(resource.href, onVisit)}
               >
                 <span className={`badge ${environment}`}>{label}</span>
                 <span className="envUrl">{displayUrl(resource.href)}</span>
                 <ExternalIcon />
               </a>
-              <StarButton
-                name={resourceName(resource)}
-                href={resource.href}
-                isFavorite={favorites.includes(resource.href)}
-                onToggle={onToggleFavorite}
-              />
+              <LinkActions name={resourceName(resource)} href={resource.href} {...linkProps} />
             </div>
           );
         })}
@@ -267,9 +395,9 @@ function EnvironmentLegend({ environment: selected }: { environment: Environment
   );
 }
 
-type SectionProps = FavoriteProps & { section: ResourceSection; environment: EnvironmentFilter };
+type SectionProps = LinkProps & { section: ResourceSection; environment: EnvironmentFilter };
 
-function Section({ section, environment, ...favoriteProps }: SectionProps) {
+function Section({ section, environment, ...linkProps }: SectionProps) {
   const isApps = section.id === "apps";
 
   return (
@@ -288,20 +416,13 @@ function Section({ section, environment, ...favoriteProps }: SectionProps) {
       {isApps ? (
         <ul className={`appList${environment === "all" ? "" : " singleEnv"}`}>
           {groupByApp(section.resources).map((links) => (
-            <AppRow key={links[0].title} links={links} {...favoriteProps} />
+            <AppRow key={links[0].title} links={links} {...linkProps} />
           ))}
         </ul>
       ) : (
         <div className="cardGrid">
           {section.resources.map((resource) => (
-            <ResourceCard
-              key={resource.href}
-              resource={resource}
-              sectionId={section.id}
-              isFavorite={favoriteProps.favorites.includes(resource.href)}
-              onToggleFavorite={favoriteProps.onToggleFavorite}
-              onVisit={favoriteProps.onVisit}
-            />
+            <ResourceCard key={resource.href} resource={resource} sectionId={section.id} {...linkProps} />
           ))}
         </div>
       )}
@@ -309,20 +430,22 @@ function Section({ section, environment, ...favoriteProps }: SectionProps) {
   );
 }
 
-type QuickAccessProps = FavoriteProps & {
-  /** Favorites that pass the current search and category filter, in the order they were added. */
+type QuickAccessProps = LinkProps & {
+  /** Favorites that pass the current search and filters, in the order added (or the chosen sort). */
   visible: { resource: Resource; sectionId: string }[];
   onClearAll: () => void;
 };
 
-function QuickAccess({ favorites, visible, onToggleFavorite, onVisit, onClearAll }: QuickAccessProps) {
+function QuickAccess({ visible, onClearAll, ...linkProps }: QuickAccessProps) {
+  const { favorites } = linkProps;
+
   if (favorites.length === 0) {
     return (
       <div className="quickAccessHint">
         <StarIcon filled={false} />
         <span>
-          <strong>Quick Access:</strong> tap the star on any resource to pin it here. Favorites are saved
-          in this browser.
+          <strong>Quick Access:</strong> select the star on any resource to pin it here. Favorites are
+          saved in this browser.
         </span>
       </div>
     );
@@ -337,23 +460,22 @@ function QuickAccess({ favorites, visible, onToggleFavorite, onVisit, onClearAll
             Quick Access
             <span className="sectionCount">{favorites.length}</span>
           </h2>
-          <p>Your starred resources. Tap a star again to remove it.</p>
+          <p>Your starred resources. Select a star again to remove it.</p>
         </div>
-        <button type="button" className="clearButton" onClick={onClearAll}>
+        <button
+          type="button"
+          className="clearButton"
+          onClick={onClearAll}
+          aria-label="Clear all favorites"
+          title="Remove every resource from Quick Access"
+        >
           Clear all
         </button>
       </div>
       {visible.length > 0 ? (
         <div className="cardGrid">
           {visible.map(({ resource, sectionId }) => (
-            <ResourceCard
-              key={resource.href}
-              resource={resource}
-              sectionId={sectionId}
-              isFavorite
-              onToggleFavorite={onToggleFavorite}
-              onVisit={onVisit}
-            />
+            <ResourceCard key={resource.href} resource={resource} sectionId={sectionId} {...linkProps} />
           ))}
         </div>
       ) : (
@@ -385,7 +507,12 @@ function RecentlyVisited({ recent, onVisit, onClear }: RecentlyVisitedProps) {
           <ClockIcon />
           Recently Visited
         </h2>
-        <button type="button" className="textButton" onClick={onClear}>
+        <button
+          type="button"
+          className="textButton"
+          onClick={onClear}
+          aria-label="Clear recently visited history"
+        >
           Clear history
         </button>
       </div>
@@ -410,6 +537,7 @@ function RecentlyVisited({ recent, onVisit, onClear }: RecentlyVisitedProps) {
                     {environmentInfo[resource.environment].label}
                   </span>
                 )}
+                <NewTabNote />
               </a>
             </li>
           );
@@ -423,22 +551,31 @@ export default function ResourceDashboard() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [environment, setEnvironment] = useState<EnvironmentFilter>("all");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("default");
+  const [copyStatus, setCopyStatus] = useState<{ href: string; ok: boolean } | null>(null);
   const { favorites, toggleFavorite, clearFavorites } = useFavorites();
   const { recent, recordVisit, clearRecent } = useRecentlyVisited();
   const inputRef = useRef<HTMLInputElement>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const countResources = (list: ResourceSection[]) =>
     list.reduce((total, section) => total + section.resources.length, 0);
 
   // Search, then environment, then category, so each filter button can show how many of the
-  // results before it fall into that option.
+  // results before it fall into that option. Sorting comes last and only reorders.
   const searchResults = useMemo(() => filterSections(query), [query]);
   const envResults = useMemo(
     () => filterByEnvironment(searchResults, environment),
     [searchResults, environment],
   );
-  const results =
-    category === "all" ? envResults : envResults.filter((s) => s.category === category);
+  const results = useMemo(
+    () =>
+      sortSections(
+        category === "all" ? envResults : envResults.filter((s) => s.category === category),
+        sortOrder,
+      ),
+    [envResults, category, sortOrder],
+  );
 
   const matchCount = countResources(results);
   const envMatchCount = countResources(envResults);
@@ -462,16 +599,19 @@ export default function ResourceDashboard() {
         byHref.set(resource.href, { resource, sectionId: section.id });
       }
     }
-    return favorites.flatMap((href) => byHref.get(href) ?? []);
-  }, [favorites, results]);
+    const visible = favorites.flatMap((href) => byHref.get(href) ?? []);
+    return sortByTitle(visible, sortOrder, (item) => item.resource);
+  }, [favorites, results, sortOrder]);
 
   // Press "/" anywhere to jump to the search box.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      const isTyping = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
+      const isTyping =
+        ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable;
+      const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
 
-      if (event.key === "/" && !isTyping) {
+      if (event.key === "/" && !isTyping && !hasModifier) {
         event.preventDefault();
         inputRef.current?.focus();
       }
@@ -479,6 +619,15 @@ export default function ResourceDashboard() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+
+  const copyLink = useCallback(async (href: string) => {
+    const ok = await copyToClipboard(href);
+    setCopyStatus({ href, ok });
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopyStatus(null), 2000);
   }, []);
 
   const clearAllFavorites = () => {
@@ -504,7 +653,26 @@ export default function ResourceDashboard() {
     if (id !== "all" && id !== "apps") setEnvironment("all");
   };
 
-  const favoriteProps = { favorites, onToggleFavorite: toggleFavorite, onVisit: recordVisit };
+  // The empty-state buttons disappear once clicked, so move focus somewhere useful instead of
+  // letting it fall back to the top of the page.
+  const showAllCategories = () => {
+    setCategory("all");
+    inputRef.current?.focus();
+  };
+
+  const showAllEnvironments = () => {
+    setEnvironment("all");
+    inputRef.current?.focus();
+  };
+
+  const linkProps: LinkProps = {
+    favorites,
+    onToggleFavorite: toggleFavorite,
+    onVisit: recordVisit,
+    copiedHref: copyStatus?.ok ? copyStatus.href : null,
+    onCopy: copyLink,
+  };
+  const sortLabel = sortOptions.find((option) => option.id === sortOrder)?.label;
 
   return (
     <>
@@ -592,19 +760,31 @@ export default function ResourceDashboard() {
           {isSearching && ` for “${query.trim()}”`}
           {category !== "all" && ` in ${categoryLabel}`}
           {environment !== "all" && ` · ${environmentLabel} apps only`}
+          {sortOrder !== "default" && ` · sorted ${sortLabel}`}
         </p>
-        {hasActiveFilters && (
-          <button type="button" className="textButton" onClick={resetFilters}>
-            Reset search &amp; filters
-          </button>
-        )}
+        <div className="resultActions">
+          {hasActiveFilters && (
+            <button type="button" className="textButton" onClick={resetFilters}>
+              Reset search &amp; filters
+            </button>
+          )}
+          <label className="sortControl" title="Sort resources by name within each section">
+            <span>Sort</span>
+            <select
+              value={sortOrder}
+              onChange={(event) => setSortOrder(event.target.value as SortOrder)}
+            >
+              {sortOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
-      <QuickAccess
-        {...favoriteProps}
-        visible={visibleFavorites}
-        onClearAll={clearAllFavorites}
-      />
+      <QuickAccess {...linkProps} visible={visibleFavorites} onClearAll={clearAllFavorites} />
 
       {matchCount === 0 ? (
         <div className="emptyState">
@@ -620,12 +800,12 @@ export default function ResourceDashboard() {
           </p>
           <div className="emptyActions">
             {category !== "all" && (
-              <button type="button" className="clearButton" onClick={() => setCategory("all")}>
+              <button type="button" className="clearButton" onClick={showAllCategories}>
                 Show all categories
               </button>
             )}
             {environment !== "all" && (
-              <button type="button" className="clearButton" onClick={() => setEnvironment("all")}>
+              <button type="button" className="clearButton" onClick={showAllEnvironments}>
                 Show all environments
               </button>
             )}
@@ -638,9 +818,17 @@ export default function ResourceDashboard() {
         </div>
       ) : (
         results.map((section) => (
-          <Section key={section.id} section={section} environment={environment} {...favoriteProps} />
+          <Section key={section.id} section={section} environment={environment} {...linkProps} />
         ))
       )}
+
+      {/* Always rendered, so screen readers pick up the message when it appears. */}
+      <div className={`toast${copyStatus ? " visible" : ""}`} role="status" aria-live="polite">
+        {copyStatus &&
+          (copyStatus.ok
+            ? `Link copied: ${displayUrl(copyStatus.href)}`
+            : "Couldn’t copy the link. Your browser blocked clipboard access.")}
+      </div>
     </>
   );
 }
